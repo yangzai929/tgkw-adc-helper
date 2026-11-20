@@ -18,6 +18,7 @@ use Hyperf\Resource\Json\ResourceCollection;
 use InvalidArgumentException;
 use Psr\Http\Message\ResponseInterface as Psr7ResponseInterface;
 use TgkwAdc\Annotation\EnumCodeInterface;
+use TgkwAdc\Constants\Code\CommonCode;
 
 class ApiResponseHelper
 {
@@ -25,13 +26,19 @@ class ApiResponseHelper
      * 成功响应（强制数据必须是资源类/资源集合）.
      *
      * @param JsonResource|ResourceCollection $data 资源类实例或资源集合
-     * @param string $message 响应信息
-     * @param int $code HTTP 状态码
-     * @param mixed $httpStatusCode
+     * @param null|EnumCodeInterface|string $message 响应信息（null 时默认使用 CommonCode::OPERATION_SUCCESS 按当前 locale 解析）
+     * @param int $code 业务状态码（成功固定默认为 0）
+     * @param mixed $httpStatusCode HTTP 状态码
+     * @param array $i18nParam 国际化翻译中的变量参数（仅当 $message 为枚举且非空时生效）
      * @throws InvalidArgumentException 若数据不是资源类
      */
-    public static function success($data = null, $message = 'success', $code = 0, $httpStatusCode = 200): Psr7ResponseInterface
-    {
+    public static function success(
+        $data = null,
+        EnumCodeInterface|string|null $message = null,
+        $code = 0,
+        $httpStatusCode = 200,
+        array $i18nParam = []
+    ): Psr7ResponseInterface {
         $response = ApplicationContext::getContainer()->get(ResponseInterface::class);
 
         // 1. 数据非空时，强制校验必须是资源类/资源集合
@@ -54,6 +61,16 @@ class ApiResponseHelper
         } else {
             // 数据为空时，默认返回空数组
             $formattedData = null;
+        }
+
+        if ($message === null) {
+            $message = CommonCode::OPERATION_SUCCESS;
+        }
+
+        if ($message instanceof EnumCodeInterface) {
+            $message = $i18nParam !== []
+                ? $message->genI18nMsg($i18nParam, true)
+                : $message->getI18nMsg();
         }
 
         return $response->json([
