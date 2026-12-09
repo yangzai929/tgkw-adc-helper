@@ -96,6 +96,13 @@ abstract class Excel
 
         // 通过注解收集器获取DTO类的注解信息
         $this->annotationMate = AnnotationCollector::get($dto);
+        if (! empty($this->annotationMate['_p']) && is_array($this->annotationMate['_p'])) {
+            foreach ($this->annotationMate['_p'] as $propName => $annotations) {
+                if (isset($annotations[self::ANNOTATION_NAME]) && is_object($annotations[self::ANNOTATION_NAME])) {
+                    $this->annotationMate['_p'][$propName][self::ANNOTATION_NAME] = clone $annotations[self::ANNOTATION_NAME];
+                }
+            }
+        }
 
         // 处理额外数据配置
         if (! empty($extraData)) {
@@ -133,7 +140,7 @@ abstract class Excel
                             $this->annotationMate['_p'][$value['key']][self::ANNOTATION_NAME]->required = $value['required'];
                         }
                         // 更新 dictData（如果提供了）
-                        if (isset($value['dictData']) && ! empty($value['dictData'])) {
+                        if (array_key_exists('dictData', $value) && is_array($value['dictData'])) {
                             $this->annotationMate['_p'][$value['key']][self::ANNOTATION_NAME]->dictData = $value['dictData'];
                         }
                     }

@@ -14,7 +14,6 @@ use Closure;
 use Exception;
 use Hyperf\DbConnection\Model\Model;
 use Hyperf\HttpServer\Contract\RequestInterface;
-use Hyperf\HttpServer\Contract\ResponseInterface;
 use TgkwAdc\Constants\Code\CommonCode;
 use TgkwAdc\Constants\I18n\Excel\ExcelCommonI18n;
 use TgkwAdc\Exception\BusinessException;
@@ -249,7 +248,8 @@ class XlsWriter extends Excel implements ExcelPropertyInterface
 
         // 创建xlswriter对象
         $xlsxObject = new \Vtiful\Kernel\Excel(['path' => $runtimePath . '/']);
-        $fileObject = $xlsxObject->fileName($tempFileName);
+        $mainSheetName = 'Sheet1';
+        $fileObject = $xlsxObject->fileName($tempFileName, $mainSheetName);
         $rowFormat = new Format($fileObject->getHandle());
 
         // 设置列格式
@@ -408,9 +408,6 @@ class XlsWriter extends Excel implements ExcelPropertyInterface
             );
         }
 
-        // 获取响应对象
-        $response = container_get(ResponseInterface::class);
-
         // 写入数据。导出模式下表头作为第 1 行写入，避免 data() 覆盖预先插入的表头。
         $filePath = $fileObject->data($exportData);
 
@@ -436,6 +433,10 @@ class XlsWriter extends Excel implements ExcelPropertyInterface
         }
 
         // 添加数据验证。未启用增强配置时保留旧版逐单元格范围。
+        $optionsSheetCreated = false;
+        $optionsSheetName = '_options';
+        $optionsColumnIndex = 0;
+
         foreach ($properties as $key => $property) {
             $field = $property['name'];
             $settings = is_array($fieldConfig[$field] ?? null) ? $fieldConfig[$field] : [];
@@ -458,27 +459,60 @@ class XlsWriter extends Excel implements ExcelPropertyInterface
                 $validation->ignoreBlank($allowBlank);
             }
             if ($validationType === 'list') {
-                $values = $validationField[$key] ?? [];
+                $values = array_values(array_filter(
+                    array_map(static fn (mixed $value): string => (string) $value, $validationField[$key] ?? []),
+                    static fn (string $value): bool => $value !== ''
+                ));
                 if ($values === []) {
                     continue;
                 }
-                $validation->validationType(Validation::TYPE_LIST)
-                    ->valueList($values)
-                    ->dropdown(true);
+                if ($this->shouldUseOptionsSheet($values)) {
+                    if (! $optionsSheetCreated) {
+                        $filePath->addSheet($optionsSheetName);
+                        if (method_exists($filePath, 'setCurrentSheetHide')) {
+                            $filePath->setCurrentSheetHide();
+                        }
+                        $optionsSheetCreated = true;
+                    } else {
+                        $filePath->checkoutSheet($optionsSheetName);
+                    }
+                    foreach ($values as $optionRow => $optionText) {
+                        $filePath->insertText($optionRow, $optionsColumnIndex, $optionText);
+                    }
+                    $optionColumnLetter = $this->getColumnIndex($optionsColumnIndex);
+                    ++$optionsColumnIndex;
+                    $filePath->checkoutSheet($mainSheetName);
+                    $formula = sprintf(
+                        '=%s!$%s$1:$%s$%d',
+                        $optionsSheetName,
+                        $optionColumnLetter,
+                        $optionColumnLetter,
+                        count($values)
+                    );
+                    $validation->validationType(Validation::TYPE_LIST_FORMULA)
+                        ->valueFormula($formula)
+                        ->dropdown(true);
+                } else {
+                    $validation->validationType(Validation::TYPE_LIST)
+                        ->valueList($values)
+                        ->dropdown(true);
+                }
             } elseif ($validationType === 'date') {
                 $anchor = $column . $firstDataRow;
+                $formula = $this->buildDateValidationFormula(
+                    $anchor,
+                    $allowBlank
+                );
                 $validation->validationType(Validation::TYPE_CUSTOM_FORMULA)
-                    ->valueFormula($this->buildDateValidationFormula(
-                        $anchor,
-                        $allowBlank
-                    ));
+                    ->valueFormula($formula);
             } elseif ($validationType === 'custom') {
-                $formula = $validationConfig['formula'] ?? null;
-                if (! is_string($formula) || $formula === '') {
+                $rawFormula = $validationConfig['formula'] ?? null;
+                if (! is_string($rawFormula) || $rawFormula === '') {
                     continue;
                 }
+                $formula = str_replace('{cell}', $column . $firstDataRow, $rawFormula);
                 $validation->validationType(Validation::TYPE_CUSTOM_FORMULA)
-                    ->valueFormula(str_replace('{cell}', $column . $firstDataRow, $formula));
+                    ->valueFormula($formula);
             } else {
                 continue;
             }
@@ -487,6 +521,7 @@ class XlsWriter extends Excel implements ExcelPropertyInterface
             if ($enhancedTemplate) {
                 $range = sprintf('%s%s:%s%s', $column, $firstDataRow, $column, $lastDataRow);
                 $filePath = $filePath->validation($range, $validation->toResource());
+                unset($formula);
                 continue;
             }
 
@@ -494,24 +529,42 @@ class XlsWriter extends Excel implements ExcelPropertyInterface
             for ($row = 3; $row < $forRows; ++$row) {
                 $filePath = $filePath->validation($column . $row, $validation->toResource());
             }
+            unset($formula);
         }
 
         // 输出文件
         $filePath = $filePath->output();
 
-        // 下载文件
-        $response->download($filePath, $filename);
+        try {
+            $content = file_get_contents($filePath);
+            if ($content === false) {
+                throw new BusinessException(CommonCode::EXPORT_FAILED);
+            }
 
-        ob_start();
-        if (copy($filePath, 'php://output') === false) {
-            throw new BusinessException(CommonCode::EXPORT_FAILED);
+            return $this->downloadExcel($filename, $content);
+        } finally {
+            @unlink($filePath);
         }
-        $res = $this->downloadExcel($filename, ob_get_contents());
-        ob_end_clean();
+    }
 
-        @unlink($filePath);
+    /**
+     * 判断下拉选项是否需要写入隐藏工作表并使用公式引用，避免 ext-xlswriter 255 字节溢出及 CSV 拆分问题.
+     *
+     * @param string[] $values
+     */
+    private function shouldUseOptionsSheet(array $values): bool
+    {
+        $joined = implode(',', $values);
+        if (strlen($joined) > 200 || mb_strlen($joined) > 200) {
+            return true;
+        }
+        foreach ($values as $value) {
+            if (strpbrk($value, ",\"\r\n") !== false) {
+                return true;
+            }
+        }
 
-        return $res;
+        return false;
     }
 
     private function applyValidationMessages(Validation $validation, array $config): void
