@@ -40,6 +40,12 @@ class GlobalConstants
 
     public const SYS_ADMIN_CONTEXT = 'nowSystemAdmin'; // 协程上下文中系统总后台当前管理员
 
+    public const SERVER_CLIENT_CONTEXT = 'serverClient'; // 协程上下文中服务端签名认证客户端信息
+
+    public const X_TIMESTAMP_HEADER = 'X-Timestamp'; // 服务端签名认证时间戳请求头
+
+    public const X_SIGNATURE_HEADER = 'X-Signature'; // 服务端签名认证签名请求头
+
     public const IS_CURRENT_TENANT_MAIN_ADMIN = 'is_current_tenant_main_admin'; // 协程上下文中标识当前用户是否是当前租户的主管理员
 
     public const CURRENT_TENANT_ID = 'current_tenant_id'; // 协程上下文中标识当前用户的当前租户ID

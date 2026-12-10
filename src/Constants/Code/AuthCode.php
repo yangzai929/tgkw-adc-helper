@@ -109,4 +109,31 @@ enum AuthCode: int implements EnumCodeInterface
         ]
     )]
     case NEED_SELECT_TENANT = 10;
+
+    #[EnumCode(
+        msg: '服务端认证凭据无效',
+        i18nMsg: [
+            'en' => 'Invalid server authentication credentials',
+            'zh_hk' => '服務端認證憑據無效',
+        ]
+    )]
+    case SERVER_AUTH_INVALID_CREDENTIALS = 11;
+
+    #[EnumCode(
+        msg: '请求时间戳无效或已过期',
+        i18nMsg: [
+            'en' => 'Request timestamp is invalid or expired',
+            'zh_hk' => '請求時間戳無效或已過期',
+        ]
+    )]
+    case SERVER_AUTH_REQUEST_EXPIRED = 12;
+
+    #[EnumCode(
+        msg: '请求签名无效',
+        i18nMsg: [
+            'en' => 'Invalid request signature',
+            'zh_hk' => '請求簽名無效',
+        ]
+    )]
+    case SERVER_AUTH_INVALID_SIGNATURE = 13;
 }

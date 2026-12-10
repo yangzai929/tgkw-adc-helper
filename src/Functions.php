@@ -108,6 +108,13 @@ if (! function_exists('system_admin')) {
     }
 }
 
+if (! function_exists('server_client')) {
+    function server_client($default = null)
+    {
+        return Context::get(GlobalConstants::SERVER_CLIENT_CONTEXT, $default);
+    }
+}
+
 if (! function_exists('client_ip')) {
     function client_ip($default = null)
     {

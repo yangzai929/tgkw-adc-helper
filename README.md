@@ -226,6 +226,25 @@ return [
 ```
 
 访问日志发布失败只记录最小错误上下文，不会改变已经成功的业务响应，也不会覆盖原始业务异常。需要记录业务实体前后值的操作应使用独立的 Transactional Outbox 审计框架。
+
+#### 服务端签名认证中间件
+
+```php
+use TgkwAdc\Middleware\ServerAuthMiddleware;
+
+// 在路由或全局中间件中注册
+#[Middleware(ServerAuthMiddleware::class)]
+```
+
+凭据从 `cfg('systemConfig')` 动态读取，优先读取 `IDP_SERVER_CLIENTS`（支持数组或 JSON 字符串，映射格式 `{"client_id": "client_secret"}`），同时兼容单组凭据 `SRV_CLIENT_ID` + `SRV_CLIENT_SECRET`。
+
+请求需携带以下请求头：
+- `Authorization`: `Basic base64(client_id:client_secret)`
+- `X-Timestamp`: Unix 秒级时间戳（允许 ±5 分钟偏差）
+- `X-Signature`: `"sha256=" + hex(HMAC-SHA256(client_secret, timestamp + "." + rawBody))`（对原始请求体字节签名，不做 JSON 格式化）
+
+认证通过后可通过 `server_client()` 或 `$request->getAttribute('serverClient')` 获取 `['client_id' => ..., 'timestamp' => ...]`。
+
 ### 资源类
 
 #### 基础资源类
