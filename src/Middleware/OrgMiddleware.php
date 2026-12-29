@@ -61,7 +61,10 @@ class OrgMiddleware implements MiddlewareInterface
         try {
             $payload = redis()->get(GlobalConstants::ORG_TOKEN_REDIS_KEY_PREFIX . $token);
             if (! $payload) {
-                return ApiResponseHelper::error(code: AuthCode::NEED_LOGIN, httpStatusCode: 401);
+                return ApiResponseHelper::error(
+                    code: JwtHelper::classifyMissingRedisToken($token, GlobalConstants::ORG_TOKEN_TYPE),
+                    httpStatusCode: 401
+                );
             }
             $user = json_decode($payload, true);
         } catch (Exception $e) {

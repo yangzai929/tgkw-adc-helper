@@ -70,16 +70,18 @@ class BaseUserMiddleware implements MiddlewareInterface
         try {
             $payload = redis()->get(GlobalConstants::ORG_TOKEN_REDIS_KEY_PREFIX . $token);
             if (! $payload) {
+                $authCode = JwtHelper::classifyMissingRedisToken($token, GlobalConstants::ORG_TOKEN_TYPE);
                 $this->logAuth('warning', '基础用户认证失败：Redis 中未找到 Token', array_merge(
                     $this->buildAuthLogContext($request, $token, $tokenHeader),
                     [
                         'stage' => 'redis',
-                        'reason' => 'token_cache_miss',
+                        'reason' => $authCode === AuthCode::EXPIRED_TOKEN ? 'token_expired' : 'token_cache_miss',
+                        'auth_code' => $authCode->getCode(),
                         'redis_key_prefix' => GlobalConstants::ORG_TOKEN_REDIS_KEY_PREFIX,
                     ],
                     $this->buildJwtDiagnostic($token)
                 ));
-                return ApiResponseHelper::error(code: AuthCode::NEED_LOGIN, httpStatusCode: 401);
+                return ApiResponseHelper::error(code: $authCode, httpStatusCode: 401);
             }
             $user = json_decode($payload, true);
 

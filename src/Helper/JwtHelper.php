@@ -19,6 +19,7 @@ use TgkwAdc\Constants\Code\AuthCode;
 use TgkwAdc\Constants\GlobalConstants;
 use TgkwAdc\Exception\TokenException;
 use TgkwAdc\Helper\Log\LogHelper;
+use Throwable;
 
 class JwtHelper
 {
@@ -101,6 +102,13 @@ class JwtHelper
         try {
             self::init();
             return self::parseToken($type, token: $token);
+        } catch (TokenException $e) {
+            if ($e->getCode() === AuthCode::EXPIRED_TOKEN->getCode()) {
+                LogHelper::info('Token 已过期');
+                throw $e;
+            }
+            LogHelper::info('Token 无效');
+            throw new TokenException(AuthCode::NEED_LOGIN);
         } catch (ExpiredException $e) {
             // 单独处理过期异常
             LogHelper::info('Token 已过期');
@@ -110,6 +118,35 @@ class JwtHelper
             LogHelper::info('Token 无效');
             throw new TokenException(AuthCode::NEED_LOGIN);
         }
+    }
+
+    /**
+     * Redis 中未命中 Token 时，区分「合法但已过期(400003)」与「非法/已失效(400001)」.
+     */
+    public static function classifyMissingRedisToken(
+        string $token,
+        string $type = GlobalConstants::ORG_TOKEN_TYPE
+    ): AuthCode {
+        if (trim($token) === '') {
+            return AuthCode::NEED_LOGIN;
+        }
+
+        try {
+            // 签名合法且未过期但 Redis 已删除（登出/踢下线/撤销），统一归类为未登录/已失效
+            self::parseToken($type, token: $token);
+            return AuthCode::NEED_LOGIN;
+        } catch (Throwable $e) {
+            return self::classifyAuthException($e);
+        }
+    }
+
+    public static function classifyAuthException(Throwable $e): AuthCode
+    {
+        if ($e instanceof TokenException && $e->getCode() === AuthCode::EXPIRED_TOKEN->getCode()) {
+            return AuthCode::EXPIRED_TOKEN;
+        }
+
+        return AuthCode::NEED_LOGIN;
     }
 
     public static function getTokenFromRequest(ServerRequestInterface $request, string $type)
